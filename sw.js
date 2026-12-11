@@ -1,4 +1,4 @@
-const CACHE_NAME = "poilepiwko-v197";
+const CACHE_NAME = "poilepiwko-v198";
 
 const STATIC_ASSETS = [
   "./",

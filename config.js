@@ -23,3 +23,9 @@ function isSupabaseConfigured() {
 const MAP_CONFIG = {
   cartoApiKey: "cb1_2zfc_1_475ac10cb6f273993fced4db"
 };
+
+// FEATURE FLAGS
+const APP_FEATURES = {
+  // Ustaw na true, aby włączyć widoczność lokali oznaczonych jako Restauracja (z adnotacją „🍽️ Restauracja”)
+  showRestaurants: false
+};

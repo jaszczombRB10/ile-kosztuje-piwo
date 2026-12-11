@@ -22,6 +22,7 @@
   const statReports = document.getElementById("stat-reports-count");
   const statAvg = document.getElementById("stat-avg-price");
   const badgeUnverified = document.getElementById("badge-unverified-count");
+  const badgeRestaurants = document.getElementById("badge-restaurants-count");
 
   // Filters & Search
   const searchInput = document.getElementById("admin-search-input");
@@ -32,6 +33,7 @@
   const tabContents = {
     unverified: document.getElementById("tab-content-unverified"),
     all: document.getElementById("tab-content-all"),
+    restaurants: document.getElementById("tab-content-restaurants"),
     reports: document.getElementById("tab-content-reports")
   };
 
@@ -171,6 +173,7 @@
     const unverifiedList = getUnverifiedVenues();
     statUnverified.textContent = unverifiedList.length;
     badgeUnverified.textContent = unverifiedList.length;
+    if (badgeRestaurants) badgeRestaurants.textContent = getRestaurantVenues().length;
     statReports.textContent = allReports.length;
 
     const validPrices = allVenues.map(v => parseFloat(v.beer_price_pln)).filter(p => !isNaN(p) && p > 0);
@@ -183,7 +186,11 @@
   }
 
   function getUnverifiedVenues() {
-    return allVenues.filter(v => !v.is_verified || (v.id && String(v.id).startsWith("user-")) || (v.osm_id && String(v.osm_id).startsWith("user-")));
+    return allVenues.filter(v => !isVenueRestaurant(v) && (!v.is_verified || (v.id && String(v.id).startsWith("user-")) || (v.osm_id && String(v.osm_id).startsWith("user-"))));
+  }
+
+  function getRestaurantVenues() {
+    return allVenues.filter(v => isVenueRestaurant(v));
   }
 
   function normalizeSearchText(str) {
@@ -240,6 +247,8 @@
       renderUnverifiedList();
     } else if (currentTab === "all") {
       renderAllVenuesList();
+    } else if (currentTab === "restaurants") {
+      renderRestaurantsList();
     } else if (currentTab === "reports") {
       renderReportsGrid();
     }
@@ -279,23 +288,82 @@
     attachVenueActions(listEl);
   }
 
+  function renderRestaurantsList() {
+    const listEl = document.getElementById("restaurants-list");
+    if (!listEl) return;
+    const restaurants = filterVenues(getRestaurantVenues());
+
+    if (restaurants.length === 0) {
+      listEl.innerHTML = `
+        <div style="text-align:center;padding:36px 16px;background:var(--card-bg);border:1px dashed var(--card-border);border-radius:14px;color:var(--text-muted);">
+          <div style="font-size:32px;margin-bottom:8px;">🍽️</div>
+          <div style="font-weight:700;color:#e2e8f0;">Brak oznaczonych restauracji</div>
+          <div style="font-size:0.8rem;margin-top:4px;">W zakładce „Wszystkie lokale” kliknij <strong>„🍽️ Restauracja”</strong> przy wybranym miejscu, aby tymczasowo ukryć je na mapie.</div>
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = restaurants.map(v => renderVenueCardHtml(v, false)).join("");
+    attachVenueActions(listEl);
+  }
+
+  function parseHoursMeta(hoursStr) {
+    let raw = typeof hoursStr === "string" ? hoursStr.trim() : "";
+    let isRestaurant = false;
+    let isTempClosed = false;
+    while (raw) {
+      if (/^RESTAURANT(?:\||$)/i.test(raw)) {
+        isRestaurant = true;
+        raw = raw.replace(/^RESTAURANT\|?/i, "").trim();
+      } else if (/^TEMPORARILY_CLOSED(?:\||$)/i.test(raw)) {
+        isTempClosed = true;
+        raw = raw.replace(/^TEMPORARILY_CLOSED\|?/i, "").trim();
+      } else {
+        break;
+      }
+    }
+    return { isRestaurant, isTempClosed, baseHours: raw };
+  }
+
+  function buildHoursWithFlags(baseHours, flags = {}) {
+    const cleanBase = parseHoursMeta(baseHours).baseHours;
+    const parts = [];
+    if (flags.isRestaurant) parts.push("RESTAURANT");
+    if (flags.isTempClosed) parts.push("TEMPORARILY_CLOSED");
+    parts.push(cleanBase || "16:00 - 02:00");
+    return parts.join("|");
+  }
+
   function isVenueTempClosed(v) {
-    return Boolean(v && typeof v.hours === "string" && /^TEMPORARILY_CLOSED\b/i.test(v.hours.trim()));
+    return Boolean(v && parseHoursMeta(v.hours).isTempClosed);
   }
 
-  function buildTempClosedHours(prevHours) {
-    const cleanPrev = String(prevHours || "").replace(/^TEMPORARILY_CLOSED\|?/i, "").trim();
-    return "TEMPORARILY_CLOSED|" + (cleanPrev || "16:00 - 02:00");
+  function isVenueRestaurant(v) {
+    return Boolean(v && parseHoursMeta(v.hours).isRestaurant);
   }
 
-  function restoreHoursFromTempClosed(hoursStr) {
-    return String(hoursStr || "").replace(/^TEMPORARILY_CLOSED\|?/i, "").trim() || "16:00 - 02:00";
+  function toggleTempClosedHours(hoursStr) {
+    const meta = parseHoursMeta(hoursStr);
+    return buildHoursWithFlags(meta.baseHours, {
+      isRestaurant: meta.isRestaurant,
+      isTempClosed: !meta.isTempClosed
+    });
+  }
+
+  function toggleRestaurantHours(hoursStr) {
+    const meta = parseHoursMeta(hoursStr);
+    return buildHoursWithFlags(meta.baseHours, {
+      isRestaurant: !meta.isRestaurant,
+      isTempClosed: meta.isTempClosed
+    });
   }
 
   function renderVenueCardHtml(v, isUnverifiedTab) {
     const isUserAdded = (v.id && String(v.id).startsWith("user-")) || (v.osm_id && String(v.osm_id).startsWith("user-"));
     const isVerified = v.is_verified === true;
     const tempClosed = isVenueTempClosed(v);
+    const isRest = isVenueRestaurant(v);
 
     return `
       <div class="venue-card ${!isVerified ? 'unverified' : ''}" data-id="${v.id}">
@@ -305,6 +373,7 @@
             ${isVerified 
               ? `<span class="status-tag tag-verified">✓ Zweryfikowany</span>` 
               : `<span class="status-tag tag-unverified">⏳ Do weryfikacji</span>`}
+            ${isRest ? `<span class="status-tag tag-restaurant">🍽️ Restauracja (ukryta)</span>` : ''}
             ${tempClosed ? `<span class="status-tag tag-temp-closed">⏸️ Tymczasowo zamknięty</span>` : ''}
             ${isUserAdded ? `<span class="status-tag tag-user">👤 Dodany przez użytkownika</span>` : ''}
           </div>
@@ -329,6 +398,9 @@
           ` : ''}
           <button type="button" class="btn btn-secondary btn-act-edit" data-id="${v.id}">
             ✏️ Edytuj
+          </button>
+          <button type="button" class="btn ${isRest ? 'btn-green' : 'btn-indigo'} btn-act-restaurant" data-id="${v.id}">
+            ${isRest ? '🍺 Przywróć jako bar' : '🍽️ Restauracja'}
           </button>
           <button type="button" class="btn ${tempClosed ? 'btn-green' : 'btn-amber'} btn-act-temp-close" data-id="${v.id}">
             ${tempClosed ? '▶️ Otwórz ponownie' : '⏸️ Tymczasowo zamknięty'}
@@ -371,14 +443,37 @@
       });
     });
 
-    // Toggle Temporarily Closed
+    // Toggle Restaurant flag (hidden until restaurants launch)
+    container.querySelectorAll(".btn-act-restaurant").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-id");
+        const venue = allVenues.find(v => v.id === id);
+        if (!venue) return;
+        const restNow = isVenueRestaurant(venue);
+        const nextHours = toggleRestaurantHours(venue.hours);
+        btn.disabled = true;
+        btn.textContent = "Zapisywanie...";
+        try {
+          await callAdminApi("update-venue", { venueId: id, updates: { hours: nextHours } });
+          venue.hours = nextHours;
+          updateStats();
+          renderCurrentTab();
+        } catch (err) {
+          alert("Błąd zmiany typu lokalu: " + err.message);
+          btn.disabled = false;
+          btn.textContent = restNow ? "🍺 Przywróć jako bar" : "🍽️ Restauracja";
+        }
+      });
+    });
+
+    // Toggle Temporarily Closed (preserves RESTAURANT| flag)
     container.querySelectorAll(".btn-act-temp-close").forEach(btn => {
       btn.addEventListener("click", async () => {
         const id = btn.getAttribute("data-id");
         const venue = allVenues.find(v => v.id === id);
         if (!venue) return;
         const closedNow = isVenueTempClosed(venue);
-        const nextHours = closedNow ? restoreHoursFromTempClosed(venue.hours) : buildTempClosedHours(venue.hours);
+        const nextHours = toggleTempClosedHours(venue.hours);
         btn.disabled = true;
         btn.textContent = "Zapisywanie...";
         try {
@@ -429,6 +524,8 @@
     document.getElementById("edit-shot").value = venue.shot_price_pln || "";
     document.getElementById("edit-happy-hour").value = venue.happy_hour || "";
     document.getElementById("edit-is-verified").checked = venue.is_verified === true;
+    const restCheckbox = document.getElementById("edit-is-restaurant");
+    if (restCheckbox) restCheckbox.checked = isVenueRestaurant(venue);
 
     editModal.classList.add("active");
   }
@@ -449,6 +546,11 @@
     submitBtn.disabled = true;
     submitBtn.textContent = "Zapisywanie...";
 
+    const curVenue = allVenues.find(v => v.id === id);
+    const curMeta = parseHoursMeta(curVenue ? curVenue.hours : "");
+    const restCheckbox = document.getElementById("edit-is-restaurant");
+    const wantRestaurant = Boolean(restCheckbox && restCheckbox.checked);
+
     const updates = {
       name: document.getElementById("edit-name").value.trim(),
       district: document.getElementById("edit-district").value.trim(),
@@ -457,7 +559,11 @@
       beer_name: document.getElementById("edit-beer-name").value.trim() || null,
       shot_price_pln: parseFloat(document.getElementById("edit-shot").value) || null,
       happy_hour: document.getElementById("edit-happy-hour").value.trim() || null,
-      is_verified: document.getElementById("edit-is-verified").checked
+      is_verified: document.getElementById("edit-is-verified").checked,
+      hours: buildHoursWithFlags(curMeta.baseHours, {
+        isRestaurant: wantRestaurant,
+        isTempClosed: curMeta.isTempClosed
+      })
     };
 
     try {

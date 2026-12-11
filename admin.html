@@ -368,6 +368,11 @@
       color: #fbbf24;
       border: 1px solid rgba(245, 158, 11, 0.38);
     }
+    .tag-restaurant {
+      background: rgba(99, 102, 241, 0.2);
+      color: #a5b4fc;
+      border: 1px solid rgba(99, 102, 241, 0.42);
+    }
     .btn-amber {
       background: rgba(245, 158, 11, 0.16);
       color: #fde68a;
@@ -375,6 +380,15 @@
     }
     .btn-amber:hover {
       background: #d97706;
+      color: #fff;
+    }
+    .btn-indigo {
+      background: rgba(99, 102, 241, 0.16);
+      color: #c7d2fe;
+      border-color: rgba(99, 102, 241, 0.4);
+    }
+    .btn-indigo:hover {
+      background: #4f46e5;
       color: #fff;
     }
 
@@ -564,6 +578,10 @@
         <button type="button" class="tab-btn" data-tab="all">
           <span>📋 Wszystkie lokale</span>
         </button>
+        <button type="button" class="tab-btn" data-tab="restaurants">
+          <span>🍽️ Restauracje</span>
+          <span class="badge-pill" id="badge-restaurants-count" style="background:#6366f1;">0</span>
+        </button>
         <button type="button" class="tab-btn" data-tab="reports">
           <span>📸 Zgłoszenia i Zdjęcia</span>
         </button>
@@ -614,6 +632,14 @@
         <div id="all-venues-list" class="venue-list">
           <!-- Injected via JS -->
         </div>
+      </div>
+
+      <!-- Tab Content 4: Restaurants (hidden on map until enabled) -->
+      <div id="tab-content-restaurants" class="tab-content" style="display: none;">
+        <div style="margin-bottom:14px;padding:12px 14px;border-radius:12px;background:rgba(99,102,241,0.12);border:1px solid rgba(99,102,241,0.35);font-size:0.82rem;color:#c7d2fe;">
+          🍽️ Lokale oznaczone jako <strong>Restauracja</strong> są obecnie ukryte w aplikacji publicznej. Gdy będziesz gotowy na współpracę z restauracjami, przełącz <code>APP_FEATURES.showRestaurants = true</code> w <code>config.js</code> — wtedy pojawią się automatycznie z adnotacją „Restauracja”.
+        </div>
+        <div id="restaurants-list" class="venue-list"></div>
       </div>
 
       <!-- Tab Content 3: Reports & Photos -->
@@ -678,6 +704,13 @@
           </label>
         </div>
 
+        <div class="form-group" style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+          <input type="checkbox" id="edit-is-restaurant" style="accent-color: #6366f1; width: 18px; height: 18px;" />
+          <label for="edit-is-restaurant" style="font-size: 0.85rem; font-weight: 600; cursor: pointer;">
+            🍽️ Restauracja (ukryta w aplikacji do czasu włączenia restauracji)
+          </label>
+        </div>
+
         <div class="modal-footer">
           <button type="button" id="btn-cancel-edit" class="btn btn-secondary">Anuluj</button>
           <button type="submit" class="btn btn-primary">💾 Zapisz zmiany</button>
@@ -686,6 +719,6 @@
     </div>
   </div>
 
-  <script src="admin.js?v=197"></script>
+  <script src="admin.js?v=198"></script>
 </body>
 </html>

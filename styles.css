@@ -31593,6 +31593,42 @@ body.theme-light .venue-amenity-pill {
   color: #1e293b !important;
 }
 
+/* Restaurant Annotation Badges (v198) */
+.flighty-callsign-badge.badge-restaurant {
+  background: rgba(99, 102, 241, 0.2) !important;
+  border-color: rgba(99, 102, 241, 0.45) !important;
+  color: #c7d2fe !important;
+}
+
+.venue-restaurant-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.64rem;
+  font-weight: 800;
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.18);
+  border: 1px solid rgba(99, 102, 241, 0.4);
+  border-radius: 999px;
+  padding: 2px 7px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.venue-chip.chip-restaurant {
+  background: rgba(99, 102, 241, 0.18) !important;
+  border-color: rgba(99, 102, 241, 0.42) !important;
+  color: #c7d2fe !important;
+}
+
+body.theme-light .flighty-callsign-badge.badge-restaurant,
+body.theme-light .venue-restaurant-chip,
+body.theme-light .venue-chip.chip-restaurant {
+  background: #eef2ff !important;
+  border-color: #c7d2fe !important;
+  color: #4338ca !important;
+}
+
+
 
 
 

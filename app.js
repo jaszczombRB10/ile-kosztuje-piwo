@@ -621,12 +621,23 @@
         .on("postgres_changes", { event: "*", schema: "public", table: "venues" }, (payload) => {
           console.log("Realtime event from Supabase:", payload);
           if (payload.eventType === "INSERT") {
+            if (!isShowRestaurantsEnabled() && isVenueRestaurant(payload.new)) return;
             allVenues.unshift(payload.new);
             scheduleRealtimeRenderMarkers();
           } else if (payload.eventType === "UPDATE") {
             const idx = allVenues.findIndex(v => v.id === payload.new.id || v.osm_id === payload.new.osm_id);
+            if (!isShowRestaurantsEnabled() && isVenueRestaurant(payload.new)) {
+              if (idx !== -1) {
+                allVenues.splice(idx, 1);
+                scheduleRealtimeRenderMarkers();
+              }
+              return;
+            }
             if (idx !== -1) {
               allVenues[idx] = Object.assign({}, allVenues[idx], payload.new);
+              scheduleRealtimeRenderMarkers();
+            } else {
+              allVenues.unshift(payload.new);
               scheduleRealtimeRenderMarkers();
             }
           }
@@ -1075,6 +1086,49 @@
     }
   }
 
+  // Feature flag & composable metadata flags stored cleanly in venue.hours (RESTAURANT|TEMPORARILY_CLOSED|<hours>)
+  function isShowRestaurantsEnabled() {
+    return typeof APP_FEATURES !== "undefined" && Boolean(APP_FEATURES.showRestaurants);
+  }
+
+  function parseHoursMeta(hoursStr) {
+    let raw = typeof hoursStr === "string" ? hoursStr.trim() : "";
+    let isRestaurant = false;
+    let isTempClosed = false;
+    while (raw) {
+      if (/^RESTAURANT(?:\||$)/i.test(raw)) {
+        isRestaurant = true;
+        raw = raw.replace(/^RESTAURANT\|?/i, "").trim();
+      } else if (/^TEMPORARILY_CLOSED(?:\||$)/i.test(raw)) {
+        isTempClosed = true;
+        raw = raw.replace(/^TEMPORARILY_CLOSED\|?/i, "").trim();
+      } else {
+        break;
+      }
+    }
+    return { isRestaurant, isTempClosed, baseHours: raw };
+  }
+
+  function buildHoursWithFlags(baseHours, flags = {}) {
+    const cleanBase = parseHoursMeta(baseHours).baseHours;
+    const parts = [];
+    if (flags.isRestaurant) parts.push("RESTAURANT");
+    if (flags.isTempClosed) parts.push("TEMPORARILY_CLOSED");
+    if (cleanBase) {
+      parts.push(cleanBase);
+    } else if (parts.length > 0) {
+      parts.push("16:00 - 02:00");
+    }
+    return parts.join("|");
+  }
+
+  function isVenueRestaurant(venue) {
+    if (!venue) return false;
+    if (venue.is_restaurant === true) return true;
+    return parseHoursMeta(venue.hours).isRestaurant;
+  }
+  window.isVenueRestaurant = isVenueRestaurant;
+
   // Check if venue is currently open based on hours
   function normalizeHoursWeekdayToken(tok) {
     const clean = tok
@@ -1143,12 +1197,13 @@
       weeklyScheduleCache.set(hoursStr, result);
       return result;
     };
-    const raw = hoursStr.trim();
+    const meta = parseHoursMeta(hoursStr);
+    if (meta.isTempClosed) {
+      return cacheAndReturn({ days: Array(7).fill([]), hasDayRules: true, hasAnyTime: false, is24_7: false, isTempClosed: true });
+    }
+    const raw = meta.baseHours;
     if (!raw) {
       return cacheAndReturn({ days: Array(7).fill(null), hasDayRules: false, hasAnyTime: false, is24_7: false, isTempClosed: false });
-    }
-    if (/^TEMPORARILY_CLOSED\b/i.test(raw)) {
-      return cacheAndReturn({ days: Array(7).fill([]), hasDayRules: true, hasAnyTime: false, is24_7: false, isTempClosed: true });
     }
     const normAll = raw
       .replace(/[–—]/g, "-")
@@ -1379,7 +1434,7 @@
   function isVenueTemporarilyClosed(venue) {
     if (!venue) return false;
     if (venue.temporarily_closed === true) return true;
-    return typeof venue.hours === "string" && /^TEMPORARILY_CLOSED\b/i.test(venue.hours.trim());
+    return parseHoursMeta(venue.hours).isTempClosed;
   }
   window.isVenueTemporarilyClosed = isVenueTemporarilyClosed;
 
@@ -1445,10 +1500,12 @@
 
   function formatDisplayHours(raw) {
     if (!raw) return "";
-    let s = raw.trim();
-    if (/^TEMPORARILY_CLOSED\b/i.test(s)) {
+    const meta = parseHoursMeta(raw);
+    if (meta.isTempClosed) {
       return "Tymczasowo zamknięte";
     }
+    let s = meta.baseHours;
+    if (!s) return "";
     if (/^\d{1,2}\+$/.test(s)) {
       const h = s.replace("+", "");
       return `od ${h}:00`;
@@ -1682,8 +1739,9 @@
           </div>
         </div>
 
-        ${(venue.is_partner || venue.pass_partner || venue.shot_price_pln || venue.is_craft || (venue.happy_hour && !activeHh) || hasZero) ? `
+        ${(venue.is_partner || venue.pass_partner || venue.shot_price_pln || venue.is_craft || (venue.happy_hour && !activeHh) || hasZero || isVenueRestaurant(venue)) ? `
           <div class="venue-chips-row">
+            ${isVenueRestaurant(venue) ? `<span class="venue-chip chip-restaurant" title="Lokal typu restauracja">🍽️ Restauracja</span>` : ''}
             ${(venue.is_partner || venue.pass_partner) ? `<span class="venue-chip chip-pass" title="Lokal honoruje wirtualną kartę poilepiwko Pass (-10%)">🎟️ Karta Pass (-10%)</span>` : ''}
             ${venue.shot_price_pln ? `<span class="venue-chip">🥃 Shot: <strong>${venue.shot_price_pln.toFixed(2)} zł</strong></span>` : ''}
             ${venue.is_craft ? `<span class="venue-chip craft">⭐ Kraft / Multitap</span>` : ''}
@@ -2040,6 +2098,7 @@
       }
 
       // Toggles
+      if (!isShowRestaurantsEnabled() && isVenueRestaurant(venue)) return false;
       if (filterState.openNow && !isVenueOpen(venue)) return false;
       if (filterState.craftOnly && !venue.is_craft) return false;
       if (filterState.happyHourOnly && !(venue.happy_hour || venue.happy_hour_rule)) return false;
@@ -3252,6 +3311,7 @@
             <div class="ranked-name">
               <span class="flighty-status-dot ${openNow ? 'is-open' : 'is-closed'}" title="${tempClosed ? 'Tymczasowo zamknięte' : (openNow ? 'Otwarte teraz' : 'Zamknięte teraz')}"></span>
               ${escapeHtml(venue.name)}
+              ${isVenueRestaurant(venue) ? '<span class="venue-restaurant-chip">🍽️ Restauracja</span>' : ''}
               ${tempClosed ? '<span class="venue-temp-closed-chip">⏸️ Tymczasowo zamknięte</span>' : ''}
               ${venue.old_name ? `<span style="font-size:0.73rem;font-weight:400;color:var(--text-muted);margin-left:4px;">(d. ${escapeHtml(venue.old_name)})</span>` : ''}
               ${hasProof ? '<span title="Posiada zdjęcie menu/paragonu" style="font-size:11px;margin-left:4px;">📸</span>' : ''}
@@ -6592,7 +6652,7 @@
       if (hhInput) hhInput.value = venue.happy_hour || "";
 
       const hoursInput = document.getElementById("report-hours");
-      if (hoursInput) hoursInput.value = String(venue.hours || "").replace(/^TEMPORARILY_CLOSED\|?/i, "");
+      if (hoursInput) hoursInput.value = parseHoursMeta(venue.hours).baseHours;
       autoLookedUpCoords = null;
       lastAutoHoursSignature = "";
 
@@ -6942,7 +7002,7 @@
       if (hhInput) hhInput.value = venue.happy_hour || "";
 
       const hoursInput = document.getElementById("report-hours");
-      if (hoursInput) hoursInput.value = String(venue.hours || "").replace(/^TEMPORARILY_CLOSED\|?/i, "");
+      if (hoursInput) hoursInput.value = parseHoursMeta(venue.hours).baseHours;
       setSelectedReportAmenities(venue.amenities || []);
       autoLookedUpCoords = null;
       lastAutoHoursSignature = "";
@@ -7093,7 +7153,7 @@
         if (shotPrice !== null) existing.shot_price_pln = shotPrice;
         existing.is_craft = isCraft;
         if (happyHour) existing.happy_hour = happyHour;
-        if (hoursVal) existing.hours = hoursVal;
+        if (hoursVal) existing.hours = buildHoursWithFlags(hoursVal, { isRestaurant: isVenueRestaurant(existing), isTempClosed: false });
         existing.amenities = amenitiesVal;
         if (uploadedPhotoUrl) existing.photo_url = uploadedPhotoUrl;
         existing.last_updated = new Date().toISOString().split("T")[0];
@@ -7101,7 +7161,8 @@
         saveLocalVenue(existing);
       } else if (currentModalMode === "edit" && currentEditVenue) {
         existing = currentEditVenue;
-        const origHoursNorm = String(existing.hours || "").replace(/^TEMPORARILY_CLOSED\|?/i, "").trim();
+        const origMeta = parseHoursMeta(existing.hours);
+        const origHoursNorm = origMeta.baseHours;
         const origAmenities = normalizeVenueAmenities(existing.amenities);
         const amenitiesChanged = JSON.stringify([...amenitiesVal].sort()) !== JSON.stringify([...origAmenities].sort());
         const hoursChanged = Boolean(hoursVal) && hoursVal !== origHoursNorm;
@@ -7130,7 +7191,7 @@
           metaOnlyEdit = true;
           metaChangedHours = hoursChanged;
           metaChangedAmenities = amenitiesChanged;
-          if (hoursChanged) existing.hours = hoursVal;
+          if (hoursChanged) existing.hours = buildHoursWithFlags(hoursVal, { isRestaurant: origMeta.isRestaurant, isTempClosed: origMeta.isTempClosed });
           if (amenitiesChanged) existing.amenities = amenitiesVal;
           saveLocalVenue(existing);
         } else {
@@ -7151,7 +7212,7 @@
           if (shotPrice !== null) existing.shot_price_pln = shotPrice;
           existing.is_craft = isCraft;
           if (happyHour) existing.happy_hour = happyHour;
-          if (hoursVal) existing.hours = hoursVal;
+          if (hoursVal) existing.hours = buildHoursWithFlags(hoursVal, { isRestaurant: origMeta.isRestaurant, isTempClosed: false });
           existing.amenities = amenitiesVal;
           if (uploadedPhotoUrl) existing.photo_url = uploadedPhotoUrl;
           existing.is_verified = true;
@@ -7175,7 +7236,7 @@
           existing.beer_price_pln = price;
           if (shotPrice !== null) existing.shot_price_pln = shotPrice;
           if (happyHour) existing.happy_hour = happyHour;
-          if (hoursVal) existing.hours = hoursVal;
+          if (hoursVal) existing.hours = buildHoursWithFlags(hoursVal, { isRestaurant: isVenueRestaurant(existing), isTempClosed: false });
           existing.amenities = amenitiesVal;
           if (uploadedPhotoUrl) existing.photo_url = uploadedPhotoUrl;
           existing.is_verified = true;
@@ -27842,7 +27903,7 @@
     const cached = loadVenuesCache();
     let cachedSignature = "";
     if (cached && cached.length > 0) {
-      allVenues = cached;
+      allVenues = isShowRestaurantsEnabled() ? cached : cached.filter(v => !isVenueRestaurant(v));
       window.allVenues = allVenues;
       ensurePartnerVenues(allVenues);
       applyLocalVotes();
@@ -27875,7 +27936,7 @@
         if (error) throw error;
         if (data && data.length > 0) {
           const localList = loadLocalUpdates();
-          allVenues = data
+          const mappedVenues = data
             .filter(v => v.id !== "user-1789053780065" && v.osm_id !== "user-1789053780065" && !(v.name && v.name.toLowerCase() === "bog"))
             .map(v => {
               const mapped = {
@@ -27903,9 +27964,10 @@
               }
               return mapped;
             });
-          ensurePartnerVenues(allVenues);
-          saveVenuesCache(allVenues);
-          console.log(`[Modul 5] Loaded ${allVenues.length} fresh venues directly from Supabase & cached!`);
+          ensurePartnerVenues(mappedVenues);
+          saveVenuesCache(mappedVenues);
+          allVenues = isShowRestaurantsEnabled() ? mappedVenues : mappedVenues.filter(v => !isVenueRestaurant(v));
+          console.log(`[Modul 5] Loaded ${mappedVenues.length} fresh venues (${allVenues.length} visible) directly from Supabase & cached!`);
           window.allVenues = allVenues;
           applyLocalVotes();
           const freshSignature = getVenuesRenderSignature(allVenues);
@@ -27962,6 +28024,10 @@
 
     ensurePartnerVenues(allVenues);
     saveVenuesCache(allVenues);
+    if (!isShowRestaurantsEnabled()) {
+      allVenues = allVenues.filter(v => !isVenueRestaurant(v));
+      window.allVenues = allVenues;
+    }
     applyLocalVotes();
     updateDistrictCounts();
     updateBarometerStats();
@@ -28182,7 +28248,7 @@
     if (!hoursStr || typeof hoursStr !== "string") {
       return { open: "16:00", close: "02:00", display: "16:00 – 02:00" };
     }
-    if (/^TEMPORARILY_CLOSED\b/i.test(hoursStr.trim())) {
+    if (parseHoursMeta(hoursStr).isTempClosed) {
       return { open: "--:--", close: "--:--", display: "Tymczasowo zamknięte", temporarilyClosed: true };
     }
     const activeRange = getActiveOpenRange(hoursStr);
@@ -28265,6 +28331,7 @@
     const mapsUrl = buildGoogleMapsNavigationUrl(venue);
     const open = isVenueOpen(venue);
     const isTempClosed = isVenueTemporarilyClosed(venue);
+    const isRestaurant = isVenueRestaurant(venue);
     const isFav = isVenueFavorite(venue.id);
     const isVisited = isVenueVisited(venue.id);
     const activeHh = getActiveHappyHour(venue);
@@ -28302,6 +28369,7 @@
         <div class="flighty-sheet-topbar">
           <div class="flighty-callsign-row">
             <span class="flighty-callsign-badge">📍 ${escapeHtml(venue.district || curCityObj.name)}</span>
+            ${isRestaurant ? '<span class="flighty-callsign-badge badge-restaurant">🍽️ Restauracja</span>' : ''}
             <span class="flighty-callsign-status ${isTempClosed ? 'status-temp-closed' : (open ? 'status-ontime' : 'status-scheduled')}">
               ${isTempClosed ? '⏸️ TYMCZASOWO ZAMKNIĘTE' : (open ? '● OTWARTE' : (closedToday ? '🚫 DZIŚ NIECZYNNE' : '🕒 OD ' + escapeHtml(openTimeLabel)))}
             </span>
