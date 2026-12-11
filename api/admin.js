@@ -46,7 +46,7 @@ module.exports = async (req, res) => {
 
     // 2. List all venues for moderation
     if (action === "list-venues") {
-      const response = await fetch(`${SUPABASE_URL}/rest/v1/venues?order=last_updated.desc`, {
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/venues?order=last_updated.desc&limit=2000`, {
         headers
       });
       if (!response.ok) {

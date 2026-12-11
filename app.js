@@ -27579,7 +27579,7 @@
     "is_craft": false,
     "shot_price_pln": 8.0,
     "happy_hour": null,
-    "hours": "12:00 - 23:00",
+    "hours": "TEMPORARILY_CLOSED|12:00 - 23:00",
     "is_verified": true,
     "last_updated": "2026-09-15T23:50:00+00:00",
     "votes_confirm": 3

@@ -155,6 +155,7 @@
       allVenues = venuesRes.venues || [];
       allReports = reportsRes.reports || [];
 
+      populateDistrictFilter();
       updateStats();
       renderCurrentTab();
     } catch (err) {
@@ -185,16 +186,48 @@
     return allVenues.filter(v => !v.is_verified || (v.id && String(v.id).startsWith("user-")) || (v.osm_id && String(v.osm_id).startsWith("user-")));
   }
 
+  function normalizeSearchText(str) {
+    return String(str || "")
+      .toLowerCase()
+      .replace(/ł/g, "l")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+  }
+
+  function populateDistrictFilter() {
+    if (!districtFilter) return;
+    const prevVal = districtFilter.value || "all";
+    const seen = new Set();
+    const districts = [];
+    allVenues.forEach(v => {
+      const d = String(v.district || "").trim();
+      if (d && !seen.has(d)) {
+        seen.add(d);
+        districts.push(d);
+      }
+    });
+    districts.sort((a, b) => a.localeCompare(b, "pl"));
+    districtFilter.innerHTML = `<option value="all">Wszystkie dzielnice</option>` +
+      districts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join("");
+    if (prevVal !== "all") {
+      const matched = districts.find(d => d.toLowerCase() === prevVal.toLowerCase());
+      districtFilter.value = matched || "all";
+    } else {
+      districtFilter.value = "all";
+    }
+  }
+
   function filterVenues(venuesList) {
-    const q = searchInput.value.trim().toLowerCase();
+    const q = normalizeSearchText(searchInput.value);
     const dist = districtFilter.value;
 
     return venuesList.filter(v => {
       const matchesQ = !q ||
-        (v.name && v.name.toLowerCase().includes(q)) ||
-        (v.address && v.address.toLowerCase().includes(q)) ||
-        (v.district && v.district.toLowerCase().includes(q)) ||
-        (v.beer_name && v.beer_name.toLowerCase().includes(q));
+        normalizeSearchText(v.name).includes(q) ||
+        normalizeSearchText(v.address).includes(q) ||
+        normalizeSearchText(v.district).includes(q) ||
+        normalizeSearchText(v.beer_name).includes(q);
 
       const matchesDist = (dist === "all") || (v.district && v.district.toLowerCase() === dist.toLowerCase());
 
