@@ -20617,10 +20617,10 @@ body.theme-light .ocr-fast-track-info span {
    MODUŁ 3: Kontekstowość Czasowa (TimeContextEngine Styles)
    ========================================================================== */
 
-/* 3.1 Happy Hour Pulsing Halo & Countdown Badge */
+/* 3.1 Happy Hour Halo & Countdown Badge */
 .marker-happy-hour-pulse {
   border: 2.5px solid #fbbf24 !important;
-  animation: hh-golden-pulse 1.8s infinite cubic-bezier(0.4, 0, 0.6, 1) !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35), 0 4px 12px rgba(0, 0, 0, 0.5) !important;
 }
 
 @keyframes hh-golden-pulse {
@@ -20655,7 +20655,7 @@ body.theme-light .ocr-fast-track-info span {
 /* 3.2 Closing Soon Warning (45 min before closing) */
 .marker-closing-soon {
   border: 2.5px solid #ea580c !important;
-  animation: closing-pulse 2.2s infinite ease-in-out;
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.35), 0 4px 12px rgba(0, 0, 0, 0.5) !important;
 }
 
 @keyframes closing-pulse {

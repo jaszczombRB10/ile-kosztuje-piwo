@@ -603,7 +603,16 @@
     }
   }
 
-  // Subscribe to real-time changes
+  // Subscribe to real-time changes (debounced to prevent burst lag)
+  let realtimeRenderTimer = null;
+  function scheduleRealtimeRenderMarkers() {
+    if (realtimeRenderTimer) clearTimeout(realtimeRenderTimer);
+    realtimeRenderTimer = setTimeout(() => {
+      realtimeRenderTimer = null;
+      renderMarkers();
+    }, 400);
+  }
+
   function setupSupabaseRealtime() {
     if (!supabaseClient) return;
     try {
@@ -613,12 +622,12 @@
           console.log("Realtime event from Supabase:", payload);
           if (payload.eventType === "INSERT") {
             allVenues.unshift(payload.new);
-            renderMarkers();
+            scheduleRealtimeRenderMarkers();
           } else if (payload.eventType === "UPDATE") {
             const idx = allVenues.findIndex(v => v.id === payload.new.id || v.osm_id === payload.new.osm_id);
             if (idx !== -1) {
               allVenues[idx] = Object.assign({}, allVenues[idx], payload.new);
-              renderMarkers();
+              scheduleRealtimeRenderMarkers();
             }
           }
         })
@@ -1121,16 +1130,25 @@
     return Array.from(new Set(indices));
   }
 
+  const weeklyScheduleCache = new Map();
+
   function parseWeeklySchedule(hoursStr) {
     if (!hoursStr || typeof hoursStr !== "string") {
       return { days: Array(7).fill(null), hasDayRules: false, hasAnyTime: false, is24_7: false, isTempClosed: false };
     }
+    const cached = weeklyScheduleCache.get(hoursStr);
+    if (cached) return cached;
+    const cacheAndReturn = (result) => {
+      if (weeklyScheduleCache.size > 1000) weeklyScheduleCache.clear();
+      weeklyScheduleCache.set(hoursStr, result);
+      return result;
+    };
     const raw = hoursStr.trim();
     if (!raw) {
-      return { days: Array(7).fill(null), hasDayRules: false, hasAnyTime: false, is24_7: false, isTempClosed: false };
+      return cacheAndReturn({ days: Array(7).fill(null), hasDayRules: false, hasAnyTime: false, is24_7: false, isTempClosed: false });
     }
     if (/^TEMPORARILY_CLOSED\b/i.test(raw)) {
-      return { days: Array(7).fill([]), hasDayRules: true, hasAnyTime: false, is24_7: false, isTempClosed: true };
+      return cacheAndReturn({ days: Array(7).fill([]), hasDayRules: true, hasAnyTime: false, is24_7: false, isTempClosed: true });
     }
     const normAll = raw
       .replace(/[–—]/g, "-")
@@ -1141,13 +1159,13 @@
 
     if (normAll.includes("24/7") || normAll.includes("24h") || normAll.includes("calodobow")) {
       const fullDay = [{ open: "00:00", close: "24:00", openMin: 0, closeMin: 1440, crossesMidnight: false }];
-      return {
+      return cacheAndReturn({
         days: Array.from({ length: 7 }, () => fullDay.slice()),
         hasDayRules: false,
         hasAnyTime: true,
         is24_7: true,
         isTempClosed: false
-      };
+      });
     }
 
     const prepared = normAll.replace(/(\d{1,2}:\d{2}|off|nieczynne|zamkniete|closed)\s*,\s*(?=[a-z])/g, "$1; ");
@@ -1208,7 +1226,7 @@
     }
 
     const isAll24 = days.some(list => Array.isArray(list) && list.some(r => r.openMin === 0 && r.closeMin === 1440));
-    return { days, hasDayRules, hasAnyTime, is24_7: isAll24 && !hasDayRules, isTempClosed: false };
+    return cacheAndReturn({ days, hasDayRules, hasAnyTime, is24_7: isAll24 && !hasDayRules, isTempClosed: false });
   }
 
   function getActiveOpenRange(hoursStr, now = new Date()) {
@@ -1491,9 +1509,8 @@
   }
 
   // Create Custom HTML Marker Badge (Round Neon Price Pill, prices visible 24/7)
-  function createMarkerIcon(venue) {
-    const now = new Date();
-    const open = isVenueOpen(venue, now);
+  function createMarkerIcon(venue, now = new Date(), precomputedOpen = null) {
+    const open = typeof precomputedOpen === "boolean" ? precomputedOpen : isVenueOpen(venue, now);
     const price = venue.beer_price_pln;
     const tier = getPriceTier(price);
     const craftClass = venue.is_craft ? "marker-craft-halo" : "";
@@ -1799,9 +1816,10 @@
     }
 
     const newMarkers = [];
+    const nowForRender = new Date();
     filtered.forEach(venue => {
-      venue._isOpen = isVenueOpen(venue);
-      const icon = createMarkerIcon(venue);
+      venue._isOpen = isVenueOpen(venue, nowForRender);
+      const icon = createMarkerIcon(venue, nowForRender, venue._isOpen);
       // Moduł 5: Prioritize marker z-indices so open & cheap venues render on top of expensive/closed ones
       const zIndexOffset = Math.round(1000 - (venue.beer_price_pln || 15) * 10) + (venue._isOpen ? 500 : 0) + ((venue.votes_confirm || 0) * 5);
       const marker = L.marker([venue.latitude, venue.longitude], { icon, zIndexOffset });
@@ -27811,15 +27829,24 @@
     }
   }
 
+  function getVenuesRenderSignature(list) {
+    if (!Array.isArray(list) || list.length === 0) return "0";
+    return `${list.length}:` + list.map(v =>
+      `${v.id}|${v.beer_price_pln}|${v.hours || ""}|${v.is_verified ? 1 : 0}|${v.votes_confirm || 0}|${Array.isArray(v.amenities) ? v.amenities.join(",") : ""}`
+    ).join(";");
+  }
+
   // Load Initial Venues (Stale-While-Revalidate for subterranean cellars / offline pubs)
   async function loadVenues() {
     // 1. Stale: Load instantly from local storage cache (< 50ms)
     const cached = loadVenuesCache();
+    let cachedSignature = "";
     if (cached && cached.length > 0) {
       allVenues = cached;
       window.allVenues = allVenues;
       ensurePartnerVenues(allVenues);
       applyLocalVotes();
+      cachedSignature = getVenuesRenderSignature(allVenues);
       updateDistrictCounts();
       updateBarometerStats();
       updatePassportCounters();
@@ -27881,14 +27908,17 @@
           console.log(`[Modul 5] Loaded ${allVenues.length} fresh venues directly from Supabase & cached!`);
           window.allVenues = allVenues;
           applyLocalVotes();
-          updateDistrictCounts();
-          updateBarometerStats();
-          updatePassportCounters();
-          updateFavoriteCounters();
-          renderMarkers();
-          if (window.__refreshCompassTargets) window.__refreshCompassTargets();
+          const freshSignature = getVenuesRenderSignature(allVenues);
+          if (freshSignature !== cachedSignature) {
+            updateDistrictCounts();
+            updateBarometerStats();
+            updatePassportCounters();
+            updateFavoriteCounters();
+            renderMarkers();
+            if (window.__refreshCompassTargets) window.__refreshCompassTargets();
+            setTimeout(checkUrlHash, 250);
+          }
           hydrateVenueLatestPhotosFromCloud();
-          setTimeout(checkUrlHash, 250);
           return;
         }
       } catch (err) {
@@ -28595,6 +28625,8 @@
 
   function renderMapBottomSheetVenues(venues) {
     cachedFilteredVenues = venues || [];
+    const sheetEl = document.getElementById("map-bottom-sheet");
+    if (sheetEl && (sheetEl.style.display === "none" || getComputedStyle(sheetEl).display === "none")) return;
     const listEl = document.getElementById("map-sheet-venues-list");
     const countEl = document.getElementById("map-sheet-count") || document.getElementById("sheet-venues-count");
     if (!listEl) return;
@@ -30398,33 +30430,13 @@
     handleInitialUrlAction();
     initPassVerifyModal(initialPassToken, initialOfflineTag);
 
-    // Register Service Worker for PWA with automatic update detection
+    // Register Service Worker for PWA cleanly without forced reload loops
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        let refreshing = false;
-        navigator.serviceWorker.addEventListener("controllerchange", () => {
-          if (!refreshing) {
-            refreshing = true;
-            window.location.reload();
-          }
-        });
-
         navigator.serviceWorker
-          .register("sw.js")
+          .register("sw.js", { updateViaCache: "none" })
           .then((reg) => {
             console.log("[PWA] ServiceWorker registered with scope:", reg.scope);
-            try { reg.update(); } catch (e) {}
-            reg.addEventListener("updatefound", () => {
-              const newWorker = reg.installing;
-              if (newWorker) {
-                newWorker.addEventListener("statechange", () => {
-                  if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
-                    console.log("[PWA] New version ready! Refreshing...");
-                    window.location.reload();
-                  }
-                });
-              }
-            });
           })
           .catch((err) => console.warn("[PWA] ServiceWorker registration failed:", err));
       });
