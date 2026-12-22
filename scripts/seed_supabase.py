@@ -14,7 +14,7 @@ def main():
     supabase_url = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else DEFAULT_URL
     supabase_key = sys.argv[2] if len(sys.argv) > 2 else DEFAULT_KEY
 
-    venues_file = "/Users/krystian/.gemini/antigravity/scratch/ile-kosztuje-piwo/data/venues.json"
+    venues_file = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "venues.json")
     with open(venues_file, "r", encoding="utf-8") as f:
         venues = json.load(f)
 

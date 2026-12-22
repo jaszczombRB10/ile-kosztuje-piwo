@@ -289,7 +289,7 @@ def main():
     elements = osm_data.get("elements", []) if osm_data else []
     print(f"Retrieved {len(elements)} raw elements from OSM.")
 
-    curated_path = "/Users/krystian/.gemini/antigravity/scratch/ile-kosztuje-piwo/data/venues.json"
+    curated_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "venues.json")
     curated_venues = {}
     if os.path.exists(curated_path):
         try:
@@ -424,7 +424,7 @@ def main():
     print(f"\n💾 Successfully saved {len(parsed_venues)} venues to {curated_path}")
 
     # Update app.js FALLBACK_VENUES
-    app_js_path = "/Users/krystian/.gemini/antigravity/scratch/ile-kosztuje-piwo/app.js"
+    app_js_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.js")
     with open(app_js_path, "r", encoding="utf-8") as f:
         app_code = f.read()
 

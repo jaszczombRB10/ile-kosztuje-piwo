@@ -2,7 +2,7 @@
 
 > **Data zapisania:** 14 września 2026 r.  
 > **Status:** 💡 Pomysł i strategia biznesowa (zamrożone w backlogu do realizacji w kolejnym etapie)  
-> **Powiązanie:** [Karta Klubowa PoIlePiwko Pass](file:///Users/krystian/.gemini/antigravity/scratch/ile-kosztuje-piwo/docs/monetyzacja_karta_klubowa.md)
+> **Powiązanie:** [Karta Klubowa PoIlePiwko Pass](monetyzacja_karta_klubowa.md)
 
 ---
 
